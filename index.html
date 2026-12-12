@@ -33,6 +33,10 @@
     // Only playback state goes out, and the parent was checked above, so '*' is fine here.
     const send = (msg) => { if (embedded) window.parent.postMessage(msg, '*'); };
 
+    if (!videoId && !embedded) {
+      return showNote('This is the player page for FloatPlay, a VS Code extension that plays YouTube videos in a floating window. Add ?v=VIDEO_ID to the address to test it.');
+    }
+
     if (!ID_RE.test(videoId)) {
       send({ type: 'error', code: 'bad-id' });
       return showNote('That is not a valid YouTube video ID.');
