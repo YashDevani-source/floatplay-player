@@ -51,6 +51,7 @@
         playing: player.getPlayerState() === YT.PlayerState.PLAYING,
         time: player.getCurrentTime() || 0,
         duration: player.getDuration() || 0,
+        muted: player.isMuted(),
       });
     }
 
@@ -80,6 +81,7 @@
         events: {
           onReady: () => {
             ready = true;
+            if (host) player.playVideo(); // autoplay=1 alone does not always start it in WebKit
             send({ type: 'pageReady' });
             postState();
             setInterval(() => {
