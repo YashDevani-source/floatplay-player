@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- YouTube identifies the embedder by Referer. Never weaken this. -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>FloatPlay player</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    #player { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+    #note { color: #ccc; font: 14px system-ui, sans-serif; padding: 16px; }
+    #note a { color: #8ab4f8; }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <script>
+  (() => {
+    'use strict';
+    const ID_RE = /^[A-Za-z0-9_-]{11}$/;
+    const params = new URLSearchParams(location.search);
+    const videoId = params.get('v') || '';
+    const start = Math.max(0, Math.floor(Number(params.get('start')) || 0));
+
+    // Run only when opened directly (testing) or inside a VS Code webview, never framed by other sites.
+    const embedded = window.parent !== window;
+    const parentOrigin = (location.ancestorOrigins && location.ancestorOrigins[0]) || '';
+    if (embedded && !parentOrigin.startsWith('vscode-webview://')) {
+      return showNote('This player only works inside the FloatPlay VS Code extension.');
+    }
+
+    // Only playback state goes out, and the parent was checked above, so '*' is fine here.
+    const send = (msg) => { if (embedded) window.parent.postMessage(msg, '*'); };
+
+    if (!ID_RE.test(videoId)) {
+      send({ type: 'error', code: 'bad-id' });
+      return showNote('That is not a valid YouTube video ID.');
+    }
+
+    let player = null;
+    let ready = false;
+
+    function postState() {
+      send({
+        type: 'state',
+        playing: player.getPlayerState() === YT.PlayerState.PLAYING,
+        time: player.getCurrentTime() || 0,
+        duration: player.getDuration() || 0,
+      });
+    }
+
+    function runControl(action) {
+      switch (action && action.kind) {
+        case 'play': player.playVideo(); break;
+        case 'pause': player.pauseVideo(); break;
+        case 'toggle':
+          if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
+          else player.playVideo();
+          break;
+        case 'seekBy':
+          if (Number.isFinite(action.seconds)) {
+            player.seekTo(Math.max(0, player.getCurrentTime() + action.seconds), true);
+          }
+          break;
+      }
+    }
+
+    window.onYouTubeIframeAPIReady = () => {
+      player = new YT.Player('player', {
+        videoId,
+        width: '100%',
+        height: '100%',
+        playerVars: { autoplay: 1, start, playsinline: 1, rel: 0, origin: location.origin },
+        events: {
+          onReady: () => {
+            ready = true;
+            send({ type: 'pageReady' });
+            postState();
+            setInterval(() => {
+              if (player.getPlayerState() === YT.PlayerState.PLAYING) postState();
+            }, 1000);
+          },
+          onStateChange: (e) => {
+            postState();
+            if (e.data === YT.PlayerState.ENDED) send({ type: 'ended' });
+          },
+          onError: (e) => send({ type: 'error', code: e.data }),
+          onAutoplayBlocked: () => send({ type: 'autoplayBlocked' }),
+        },
+      });
+    };
+
+    // Commands from the VS Code webview (our direct parent) only.
+    window.addEventListener('message', (event) => {
+      if (event.source !== window.parent || !ready) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'load' && typeof msg.source?.id === 'string' && ID_RE.test(msg.source.id)) {
+        // Same <video> element as before, so playback is already unlocked and autoplay works.
+        const startSeconds = Math.max(0, Math.floor(Number(msg.source.start) || 0));
+        player.loadVideoById({ videoId: msg.source.id, startSeconds });
+      } else if (msg.type === 'control') {
+        runControl(msg.action);
+      }
+    });
+
+    // YouTube rule: no background playback. Pause when the window is hidden or minimized.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && ready) player.pauseVideo();
+    });
+
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.append(tag);
+
+    function showNote(text) {
+      const p = document.createElement('p');
+      p.id = 'note';
+      p.textContent = text + ' ';
+      if (ID_RE.test(videoId)) {
+        const a = document.createElement('a');
+        a.href = 'https://www.youtube.com/watch?v=' + videoId;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = 'Watch on YouTube';
+        p.append(a);
+      }
+      document.body.replaceChildren(p);
+    }
+  })();
+  </script>
+</body>
+</html>
