@@ -106,6 +106,7 @@
         player.loadVideoById({ videoId: msg.source.id, startSeconds });
       } else if (msg.type === 'control') {
         runControl(msg.action);
+        setTimeout(postState, 250); // report the new time even while paused (seek)
       }
     });
 
